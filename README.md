@@ -1,8 +1,14 @@
 # Dealership Insights
 
-A reviewer-friendly TypeScript proof of concept exploring how dealership teams can ask natural-language questions and receive fast, evidence-backed answers.
+A reviewer-friendly TypeScript proof of concept showing how dealership teams can ask natural-language questions and receive fast, evidence-backed answers.
 
-The AI interprets the question and explains verified results. Application code enforces role-based access, source selection, freshness, calculations and supporting evidence.
+[Open the live demo](https://dealership-insights-web.vercel.app/) · [Review the architecture](docs/ARCHITECTURE.md) · [See the verification record](docs/BUILD_LOG.md)
+
+![Dealership Insights](apps/web/public/reviewer-social.png)
+
+The AI interprets each question and explains verified results. Application code—not the model—enforces role-based access, source selection, freshness, calculations and supporting evidence.
+
+**Status:** Completed proof of concept with a live deployment and a credential-free, deterministic local demo.
 
 ## What the demo shows
 
