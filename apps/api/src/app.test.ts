@@ -20,19 +20,36 @@ describe("operational endpoints", () => {
     apps.push(app);
     const response = await app.inject({ method: "GET", url: "/ready" });
     expect(response.statusCode).toBe(200);
-    expect(response.json()).toMatchObject({ status: "ready" });
+    expect(response.json()).toMatchObject({ status: "ready", appMode: "demo", modelMode: "mock", dataMode: "prepared-demo" });
+  });
+
+  it("uses a stable prepared snapshot in default demo mode", async () => {
+    const app = buildApp();
+    apps.push(app);
+    const payload = {
+      question: "Which vehicles at Sydney Central have been in stock over 60 days?",
+      principalId: "head-office-analyst",
+      scenario: "normal",
+    };
+    const first = (await app.inject({ method: "POST", url: "/v1/query", payload })).json();
+    const second = (await app.inject({ method: "POST", url: "/v1/query", payload })).json();
+    expect(first).toMatchObject({ status: "answered", answer: { summary: "2 active vehicles are at least 60 days old." } });
+    expect(second.answer).toEqual(first.answer);
+    expect(second.metrics).toEqual(first.metrics);
+    expect(second.evidence).toEqual(first.evidence);
+    expect(second.sources).toEqual(first.sources);
   });
 });
 
 describe("public API", () => {
-  function api() {
+  function api(mode: "demo" | "live" = "demo") {
     const repository = new InMemoryRepository(makeDemoData());
-    const app = buildApp({ repository, model: new MockModelGateway() });
+    const app = buildApp({ repository, model: new MockModelGateway(), mode });
     apps.push(app);
     return { app, repository };
   }
 
-  it("lists clearly labelled demo principals and scenarios", async () => {
+  it("exposes one non-blocking prepared-data condition in demo mode", async () => {
     const { app } = api();
     const [principals, scenarios] = await Promise.all([
       app.inject({ method: "GET", url: "/v1/demo/principals" }),
@@ -40,8 +57,35 @@ describe("public API", () => {
     ]);
     expect(principals.statusCode).toBe(200);
     expect(principals.json()).toHaveLength(3);
-    expect(scenarios.json()).toContainEqual(expect.objectContaining({ id: "stale-inventory", production: false }));
-    expect(scenarios.json()).toContainEqual(expect.objectContaining({ id: "forbidden-site", production: false }));
+    expect(scenarios.json()).toEqual([
+      expect.objectContaining({ id: "normal", label: "Prepared demo dataset", production: false }),
+    ]);
+  });
+
+  it.each(["stale-inventory", "stale-valuation", "catalogue-timeout", "forbidden-site"] as const)(
+    "neutralises the %s fault scenario in demo mode",
+    async (scenario) => {
+      const { app } = api();
+      const response = await app.inject({
+        method: "POST",
+        url: "/v1/query",
+        payload: {
+          question: "Which vehicles at Sydney Central have been in stock over 60 days?",
+          principalId: "head-office-analyst",
+          scenario,
+        },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ status: "answered" });
+      expect(response.json().sources.every((source: { freshness: { classification: string } }) => source.freshness.classification === "fresh")).toBe(true);
+    },
+  );
+
+  it("retains fault-injection scenarios in explicit live mode", async () => {
+    const { app } = api("live");
+    const response = await app.inject({ method: "GET", url: "/v1/demo/scenarios" });
+    expect(response.json()).toContainEqual(expect.objectContaining({ id: "stale-inventory", production: false }));
+    expect(response.json()).toContainEqual(expect.objectContaining({ id: "forbidden-site", production: false }));
   });
 
   it.each([
@@ -52,7 +96,7 @@ describe("public API", () => {
     ["refused", "Which vehicles at Sydney Central are more than 10% above market?", "stale-valuation"],
     ["refused", "Which vehicles at Sydney Central have been in stock over 60 days?", "forbidden-site"],
   ])("returns structured %s application status", async (status, question, scenario) => {
-    const { app } = api();
+    const { app } = api("live");
     const response = await app.inject({ method: "POST", url: "/v1/query", payload: { question, principalId: "head-office-analyst", scenario } });
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({ status, budgets: { sourceCallsMax: 6, plannerAttemptsMax: 2 } });
@@ -69,7 +113,7 @@ describe("public API", () => {
   it("does not leak internals from unexpected route failures", async () => {
     const repository = new InMemoryRepository(makeDemoData());
     repository.listPrincipals = async () => { throw new Error("secret database detail"); };
-    const app = buildApp({ repository, model: new MockModelGateway() });
+    const app = buildApp({ repository, model: new MockModelGateway(), mode: "live" });
     apps.push(app);
     const response = await app.inject({ method: "GET", url: "/v1/demo/principals" });
     expect(response.statusCode).toBe(500);

@@ -2,10 +2,19 @@
 
 All times are Australia/Sydney. Credential-dependent checks are explicitly distinguished from local gates.
 
+## Phase 15 — fail-safe presentation mode
+
+- Added `APP_MODE=demo` as the safe default. It forces deterministic in-memory data and mock interpretation even when live credentials are present.
+- Removed stale, unavailable and access fault controls from the reviewer UI; demo requests are always normalised to the prepared-data path.
+- Added schema-validated browser-bundled responses for stock ageing, market pricing and regional model ageing so supported walkthroughs still complete during an API outage.
+- Kept the original freshness refusals and injected failure scenarios available behind explicit `APP_MODE=live` for engineering verification.
+- Reframed source metadata in the demo UI as a prepared snapshot with no refresh required.
+- Verification: lint, all six typechecks, 50/50 tests, the production build, connected API browser flow and browser-bundled outage fallback all passed.
+
 ## Summary
 
 - **Implemented:** A TypeScript dealership-insights workflow, interactive reviewer site, Fastify API, scoped data layer, deterministic analytics and source-backed answer presentation.
-- **Verified:** The current local gate passes lint, all six typechecks and 40/40 automated tests; the production build and 30-query synthetic replay are recorded below.
+- **Verified:** The current local gate passes lint, all six typechecks and 50/50 automated tests; the production build and 30-query synthetic replay are recorded below.
 - **Current result:** The three supported dealership questions complete in local deterministic mode and in the recorded live Neon/OpenAI production smoke tests.
 - **Outside the prototype:** Production identity, writes, CRM and transaction outcomes, generated SQL, memory and open-ended tool use.
 - **Reproduce:** Follow the README quick start, then run `pnpm lint`, `pnpm typecheck`, `pnpm test`, `pnpm build` and `pnpm replay`.

@@ -285,6 +285,22 @@ h1 {
 
 .query-card { padding: clamp(24px, 4vw, 42px); }
 
+.demo-dataset-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 24px;
+  padding: 14px 16px;
+  border: 1px solid #bfe7d8;
+  border-radius: 11px;
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.demo-dataset-notice > div { display: grid; gap: 3px; }
+.demo-dataset-notice strong { font-size: 0.8rem; }
+.demo-dataset-notice small { color: #39725f; font-size: 0.72rem; }
+
 .field-row {
   display: grid;
   grid-template-columns: 1fr 1fr;

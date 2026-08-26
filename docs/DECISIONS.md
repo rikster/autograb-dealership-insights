@@ -13,11 +13,12 @@
 - Zod is the runtime schema source of truth. A Python/Pydantic service was considered, but Zod provides one consistent validation model across this TypeScript-only solution.
 - OpenAI's Responses API is called only from the two focused model nodes. `MODEL_MODE=mock` supports credential-free verification.
 - Drizzle and the Neon serverless driver form the production data layer. A deterministic in-memory repository implements the same scoped interface for local tests and the credential-free demo.
+- `APP_MODE=demo` is the presentation-safe default. It forces the in-memory repository and mock model, neutralises fault-injection scenarios, and has browser-bundled answers for API outages. `APP_MODE=live` retains the production-like freshness and failure behavior.
 
 ## Data safety and freshness
 
 - Repository reads require an authorised scope and filter by its dealership IDs. Scope checks happen before retrieval and again at the query boundary.
-- Inventory and valuation older than 30 days need refreshing under the reviewer-demo policy. The UI displays the effective age and limit, and the explicit demo conditions provide predictable ways to explore these paths. Catalogue validity is version/presence based.
+- Inventory and valuation older than 30 days still fail validation in live mode. Presentation demo mode intentionally treats the bundled snapshot as prepared data and does not expose refresh controls. Catalogue validity is version/presence based.
 - Catalogue reads are lazy and batched by inventory `vehicle_id` values.
 - The source ceiling is 10,000 rows, which covers every 10-site demo region. Adapters request one sentinel row beyond the ceiling and explain when a complete result is unavailable rather than presenting partial regional analytics as complete.
 - Required-source freshness and availability are validated before analytics. Source metadata remains visible for review, but out-of-date rows do not produce metrics, facts or evidence.
@@ -35,7 +36,7 @@ The source DOCX and PDF named by the execution prompt were not present in the re
 - Model-calculated metrics and rankings were considered, but unit-tested TypeScript arithmetic and explicit tie-breakers make the results easier to verify.
 - Running migrations during API startup was considered, but explicit release operations give schema changes a clearer review and rollback point.
 - A Next.js proxy/API route was considered, but separate web and Fastify projects make the trust and deployment boundary visible.
-- Browser-editable freshness overrides were considered, but a server-owned 30-day reviewer policy keeps the normal path stable. Explicit demo conditions still show how the workflow handles data that needs refreshing, and `db:refresh-freshness` remains available when fixture timestamps genuinely need renewal.
+- Browser-editable freshness overrides were considered, but separate application modes make the intent clearer: demo mode is deterministic and non-blocking, while live mode retains the server-owned 30-day policy. `db:refresh-freshness` remains available for live fixture maintenance.
 
 ## Compatibility and delivery deviations
 

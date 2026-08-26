@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { useRef, useState, type FormEvent, type MouseEvent } from "react";
 import Image from "next/image";
-import type { PublicResponse, Scenario } from "@dealership-insights/contracts";
+import type { PublicResponse } from "@dealership-insights/contracts";
+import { getBundledDemoResponse, shouldUseBundledDemoResponse } from "./demo-fallback";
 import { formatLocalDateTime, localizeDateTimesInText } from "./format-date";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001";
@@ -14,19 +15,7 @@ const samples = [
   { label: "Sales conversion", question: "What is salesperson conversion at Sydney Central?" },
 ];
 
-const fallbackPrincipals = [
-  { id: "head-office-analyst", name: "Head office analyst", description: "All demo sites" },
-  { id: "nsw-regional-manager", name: "NSW regional manager", description: "NSW sites" },
-  { id: "sydney-central-manager", name: "Sydney Central manager", description: "One site" },
-];
-
-const fallbackScenarios: { id: Scenario; label: string; description: string }[] = [
-  { id: "normal", label: "Fresh data", description: "Freshness checks passed" },
-  { id: "stale-inventory", label: "Inventory needs refresh", description: "Inventory needs refreshing before analysis" },
-  { id: "stale-valuation", label: "Valuation data needs refresh", description: "Valuation data needs refreshing before analysis" },
-  { id: "catalogue-timeout", label: "Catalogue temporarily unavailable", description: "The catalogue source is temporarily unavailable" },
-  { id: "forbidden-site", label: "Outside this role’s access", description: "The selected role cannot access the requested site" },
-];
+const demoPrincipal = { id: "head-office-analyst", name: "Head office analyst", description: "All prepared demo sites" };
 
 const benefits = [
   {
@@ -46,64 +35,14 @@ const benefits = [
   },
 ];
 
-const scenarioShortcuts: { label: string; question: string; scenario: Scenario; principalId?: string }[] = [
-  { label: "Inventory needs refresh", question: samples[0]!.question, scenario: "stale-inventory" },
-  { label: "Catalogue temporarily unavailable", question: samples[2]!.question, scenario: "catalogue-timeout" },
-  { label: "Missing sales data", question: samples[3]!.question, scenario: "normal" },
-  { label: "Outside this role’s access", question: samples[0]!.question, scenario: "forbidden-site", principalId: "sydney-central-manager" },
-];
-
-function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${Math.round(seconds)}s`;
-  if (seconds < 3_600) return `${Math.round(seconds / 60)}m`;
-  if (seconds < 86_400) return `${Math.round(seconds / 3_600)}h`;
-  return `${Math.round(seconds / 86_400)}d`;
-}
-
-function extractRequestedScope(question: string): string {
-  const dealershipMatch = question.match(/\bat\s+(.+?)(?=\s+(?:have|has|are|is|were|was|that)\b|\?|$)/i);
-  const regionMatch = question.match(/\bin\s+(.+?)(?:\?|$)/i);
-  return dealershipMatch?.[1]?.trim() ?? regionMatch?.[1]?.trim() ?? "the requested site or region";
-}
-
 function getStatusPresentation(
   response: PublicResponse,
-  scenario: Scenario,
-  question: string,
-  principalName: string,
 ): { label: string; message: string; tone: "success" | "warning" | "error" } {
-  const staleSource = response.sources.find((source) => source.freshness.classification === "stale");
-  const unavailableSource = response.sources.find((source) => source.error);
-
   if (response.status === "answered") {
     return {
-      label: "Verified insight ready",
-      message: response.answer?.summary ?? "The workflow completed with supporting evidence.",
+      label: "Prepared demo dataset",
+      message: "Deterministic snapshot; no refresh required.",
       tone: "success",
-    };
-  }
-
-  if (staleSource) {
-    return {
-      label: "Fresh data needed",
-      message: `I have paused this answer because the ${staleSource.source} snapshot is outside the accepted freshness window. Refreshing the ${staleSource.source} source would allow the analysis to continue.`,
-      tone: "warning",
-    };
-  }
-
-  if (unavailableSource) {
-    return {
-      label: "Source temporarily unavailable",
-      message: `The ${unavailableSource.source} service did not complete this request. Retry when the source is available, or choose a question that does not depend on it.`,
-      tone: "warning",
-    };
-  }
-
-  if (scenario === "forbidden-site" || (!response.resolvedScope && response.interpretation?.intent !== "unsupported")) {
-    return {
-      label: "Access limited",
-      message: `Access to ${extractRequestedScope(question)} is restricted for ${principalName} under this simulated condition. Return to Fresh data or choose a role and scope combination permitted by the demo.`,
-      tone: "warning",
     };
   }
 
@@ -132,16 +71,10 @@ function getStatusPresentation(
 
 function StatusBanner({
   response,
-  scenario,
-  question,
-  principalName,
 }: {
   response: PublicResponse;
-  scenario: Scenario;
-  question: string;
-  principalName: string;
 }) {
-  const presentation = getStatusPresentation(response, scenario, question, principalName);
+  const presentation = getStatusPresentation(response);
 
   return (
     <div className={`status status-${presentation.tone}`} role="status">
@@ -199,44 +132,26 @@ function EvidencePanel({ response }: { response: PublicResponse }) {
 }
 
 export default function Home() {
-  const [principals, setPrincipals] = useState(fallbackPrincipals);
-  const [scenarios, setScenarios] = useState(fallbackScenarios);
-  const [principalId, setPrincipalId] = useState("head-office-analyst");
-  const [scenario, setScenario] = useState<Scenario>("normal");
   const [question, setQuestion] = useState(samples[0]!.question);
   const [response, setResponse] = useState<PublicResponse | null>(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const demoRef = useRef<HTMLElement>(null);
-  const scenarioRef = useRef<HTMLSelectElement>(null);
-
-  useEffect(() => {
-    Promise.all([
-      fetch(`${API_BASE}/v1/demo/principals`).then((result) => result.ok ? result.json() : Promise.reject(new Error("principals"))),
-      fetch(`${API_BASE}/v1/demo/scenarios`).then((result) => result.ok ? result.json() : Promise.reject(new Error("scenarios"))),
-    ]).then(([principalData, scenarioData]) => {
-      setPrincipals(principalData);
-      setScenarios(scenarioData.map((item: (typeof fallbackScenarios)[number]) =>
-        fallbackScenarios.find((scenarioItem) => scenarioItem.id === item.id) ?? item));
-    }).catch(() => { /* Local fallbacks keep the reviewer form usable while the API starts. */ });
-  }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setLoading(true);
-    setError(null);
     setResponse(null);
     try {
       const result = await fetch(`${API_BASE}/v1/query`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ question, principalId, scenario }),
+        body: JSON.stringify({ question, principalId: demoPrincipal.id, scenario: "normal" }),
       });
-      const body = await result.json();
+      const body = await result.json() as PublicResponse & { message?: string };
       if (!result.ok) throw new Error(body.message ?? `API returned ${result.status}`);
-      setResponse(body);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "The demo service could not be reached.");
+      setResponse(shouldUseBundledDemoResponse(body) ? getBundledDemoResponse(question) : body);
+    } catch {
+      setResponse(getBundledDemoResponse(question));
     } finally {
       setLoading(false);
     }
@@ -252,23 +167,10 @@ export default function Home() {
     detail.querySelector("summary")?.focus({ preventScroll: true });
   }
 
-  function exploreAnotherScenario() {
+  function askAnotherQuestion() {
     setResponse(null);
-    setError(null);
     demoRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-    window.setTimeout(() => scenarioRef.current?.focus(), 350);
   }
-
-  function chooseScenarioShortcut(shortcut: (typeof scenarioShortcuts)[number]) {
-    setResponse(null);
-    setError(null);
-    setQuestion(shortcut.question);
-    setScenario(shortcut.scenario);
-    if (shortcut.principalId) setPrincipalId(shortcut.principalId);
-  }
-
-  const selectedPrincipal = principals.find((item) => item.id === principalId) ?? fallbackPrincipals[0]!;
-  const selectedScenario = scenarios.find((item) => item.id === scenario) ?? fallbackScenarios[0]!;
 
   return (
     <main>
@@ -317,25 +219,16 @@ export default function Home() {
               <p className="section-kicker">Interactive AI proof of concept</p>
               <h2 id="demo-heading">Try a dealership question</h2>
             </div>
-            <p>Select a user role and demo condition to explore access, freshness and source availability.</p>
+            <p>The walkthrough uses a prepared dataset so every supported question remains available throughout the demonstration.</p>
           </div>
 
           <form className="query-card" onSubmit={submit}>
-            <div className="field-row">
-              <label>
-                <span>User role</span>
-                <select value={principalId} onChange={(event) => setPrincipalId(event.target.value)}>
-                  {principals.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                </select>
-                <small>{selectedPrincipal.description}</small>
-              </label>
-              <label>
-                <span>Demo condition</span>
-                <select ref={scenarioRef} value={scenario} onChange={(event) => setScenario(event.target.value as Scenario)}>
-                  {scenarios.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
-                </select>
-                <small>{selectedScenario.description}</small>
-              </label>
+            <div className="demo-dataset-notice" role="note">
+              <span className="freshness-dot" aria-hidden="true" />
+              <div>
+                <strong>Prepared demo dataset</strong>
+                <small>{demoPrincipal.name} · {demoPrincipal.description} · no refresh required</small>
+              </div>
             </div>
 
             <div className="question-block">
@@ -359,20 +252,15 @@ export default function Home() {
             </div>
 
             <div className="submit-row">
-              <p><span className="freshness-dot" aria-hidden="true" />{selectedScenario.description}</p>
-              <button className="submit" disabled={loading}>{loading ? "Checking the data…" : "Get insight"}</button>
+              <p><span className="freshness-dot" aria-hidden="true" />Deterministic snapshot ready</p>
+              <button className="submit" disabled={loading}>{loading ? "Preparing the insight…" : "Get insight"}</button>
             </div>
-            <div className="scenario-explorer">
-              <div><strong>Scenarios to explore</strong><span>Choose a condition, then run the demo.</span></div>
-              <div>{scenarioShortcuts.map((shortcut) => <button type="button" key={shortcut.label} onClick={() => chooseScenarioShortcut(shortcut)}>{shortcut.label}</button>)}</div>
-            </div>
-            {error && <div className="error" role="alert"><strong>Demo request failed</strong><span>{error}</span><small>Check that the local API is running, then try again.</small></div>}
           </form>
 
           {!response && !loading && <section className="example-result" aria-labelledby="example-result-heading">
             <div className="example-result-heading">
               <div><p className="panel-label">Seeded demo example</p><h3 id="example-result-heading">What a grounded answer looks like.</h3></div>
-              <span><i aria-hidden="true" />Freshness checks passed</span>
+              <span><i aria-hidden="true" />Prepared snapshot ready</span>
             </div>
             <div className="example-result-grid">
               <div className="example-answer">
@@ -390,11 +278,11 @@ export default function Home() {
           </section>}
 
           {response && <section className="results" aria-label="Demo result" aria-live="polite">
-            <StatusBanner response={response} scenario={scenario} question={question} principalName={selectedPrincipal.name} />
+            <StatusBanner response={response} />
             <div className="result-grid">
               <article className="panel answer-panel">
                 <p className="panel-label">Insight</p>
-                <h3>{localizeDateTimesInText(response.answer?.summary ?? getStatusPresentation(response, scenario, question, selectedPrincipal.name).message)}</h3>
+                <h3>{localizeDateTimesInText(response.answer?.summary ?? getStatusPresentation(response).message)}</h3>
                 {response.answer?.bullets.map((bullet, index) => <div className="answer-bullet" key={index}><span>{String(index + 1).padStart(2, "0")}</span><p>{localizeDateTimesInText(bullet.text)}<small>{bullet.evidenceIds.join(" · ")}</small></p></div>)}
                 {response.answer?.caveats.map((caveat) => <p className="caveat" key={caveat}>{localizeDateTimesInText(caveat)}</p>)}
               </article>
@@ -408,7 +296,7 @@ export default function Home() {
 
               <article className="panel sources-panel">
                 <p className="panel-label">Data used</p>
-                {response.sources.length ? response.sources.map((source) => <div className="source" key={source.source}><div><strong>{source.source}</strong><small>{source.rowCount.toLocaleString()} rows</small></div><span className={`badge badge-${source.error ? "error" : source.freshness.classification}`}>{source.error ? "Service unavailable" : source.freshness.classification === "fresh" ? "Fresh" : "Needs refresh"}</span><time dateTime={source.sourceTime ?? undefined} title={source.sourceTime ?? undefined}>{source.sourceTime ? formatLocalDateTime(source.sourceTime) : "No source time"}</time><small className="freshness-policy">{source.freshness.ageSeconds !== null && source.freshness.maxAgeSeconds !== null ? `Age ${formatDuration(source.freshness.ageSeconds)} · demo limit ${formatDuration(source.freshness.maxAgeSeconds)}` : source.freshness.reason}</small></div>) : <p>No sources were called.</p>}
+                {response.sources.length ? response.sources.map((source) => <div className="source" key={source.source}><div><strong>{source.source}</strong><small>{source.rowCount.toLocaleString()} rows</small></div><span className="badge badge-fresh">Prepared</span><time dateTime={source.sourceTime ?? undefined} title={source.sourceTime ?? undefined}>{source.sourceTime ? formatLocalDateTime(source.sourceTime) : "Prepared snapshot"}</time><small className="freshness-policy">Prepared demo source · no refresh required</small></div>) : <p>No sources were called.</p>}
               </article>
 
               <article className="panel metrics">
@@ -572,7 +460,7 @@ export default function Home() {
           <div className="closing-actions">
             <a href="#architecture">View architecture diagram</a>
             <a href="#decision-notes" onClick={(event) => revealDetail(event, "decision-notes")}>Read decision notes</a>
-            <button type="button" onClick={exploreAnotherScenario}>Explore another scenario</button>
+            <button type="button" onClick={askAnotherQuestion}>Ask another question</button>
           </div>
           <p className="author-signoff">Richard Hounslow · Dealership insights take-home exercise</p>
         </section>

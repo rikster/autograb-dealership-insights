@@ -15,9 +15,9 @@ The AI interprets each question and explains verified results. Application code�
 - Stock ageing: “Which vehicles at Sydney Central have been in stock over 60 days?”
 - Market pricing: “Which vehicles at Sydney Central are more than 10% above market?”
 - Regional model ageing: “Which Toyota models are ageing fastest in NSW?”
-- Clear handling when required data needs refreshing, a source is temporarily unavailable, a dealership is outside the selected role’s access, or the available data cannot support the requested conclusion.
+- A fail-safe presentation mode that uses bundled data, never asks for a refresh, and falls back to browser-bundled answers if the API is unavailable.
 - Complete regional analysis up to the explicit 10,000-row source ceiling; larger scopes receive a clear explanation instead of a potentially misleading partial result.
-- Credential-free local demo through `MODEL_MODE=mock` and a deterministic in-memory repository, plus live Neon operation when `DATABASE_URL` is configured.
+- Credential-free local demo through `APP_MODE=demo`, plus an explicit `APP_MODE=live` path for Neon and live-model operation.
 
 ## Outside this prototype
 
@@ -37,7 +37,7 @@ cp .env.example .env
 pnpm dev
 ```
 
-On PowerShell, use `Copy-Item .env.example .env`. Open `http://localhost:3000`; Fastify listens on `http://localhost:3001`. The checked-in environment example defaults to `MODEL_MODE=mock`, and the API uses deterministic in-memory data when `DATABASE_URL` is absent.
+On PowerShell, use `Copy-Item .env.example .env`. Open `http://localhost:3000`; Fastify listens on `http://localhost:3001`. The checked-in environment example defaults to `APP_MODE=demo`, which forces the deterministic in-memory repository and mock model. The browser also includes validated fallback answers for the three supported walkthrough questions.
 
 ## Environment
 
@@ -47,6 +47,7 @@ On PowerShell, use `Copy-Item .env.example .env`. Open `http://localhost:3000`; 
 | `OPENAI_API_KEY` | Responses API credential; API/server only | not needed in mock mode |
 | `OPENAI_MODEL` | Structured planner/answer model | `gpt-5.6-terra` |
 | `MODEL_MODE` | `mock` or live model behavior | `mock` |
+| `APP_MODE` | `demo` for the fail-safe presentation path; `live` to enable configured services and fault scenarios | `demo` |
 | `API_PORT` | Fastify port | `3001` |
 | `WEB_ORIGIN` | Comma-separated CORS allowlist | `http://localhost:3000` |
 | `NEXT_PUBLIC_API_BASE_URL` | Browser-visible API origin | `http://localhost:3001` |
@@ -68,7 +69,7 @@ pnpm db:refresh-freshness
 
 The idempotent seed creates 5 regions, 50 dealerships, 3 demo principals, 50,000 active vehicles, valuations, catalogue data, deterministic ties, a zero valuation, and missing catalogue edges. Run `db:seed` twice to prove idempotence. `db:refresh-freshness` makes timestamp-based demo data current without reseeding.
 
-The normal reviewer path uses an explicit 30-day demo freshness policy so seeded data remains useful during a presentation. `Inventory needs refresh` and `Valuation data needs refresh` deliberately exceed the active thresholds so reviewers can see how the workflow asks for current data before calculating an insight. Source metadata remains visible for review, while out-of-date rows produce no metrics or supporting evidence.
+`APP_MODE=demo` treats the bundled snapshot as prepared presentation data. It does not expose stale-data fault controls or request a refresh. The original freshness policy and injected stale-source scenarios remain available in explicit `APP_MODE=live` operation for engineering verification.
 
 ## Verification
 
@@ -80,7 +81,7 @@ pnpm build
 pnpm replay
 ```
 
-The current local gate has 40 passing tests, including 14 structured graph golden cases. The replay reports local mock/in-memory timings only and is not a production SLA. Database integration execution requires `DATABASE_URL`; live model execution requires an OpenAI account with available API quota, `OPENAI_API_KEY`, and `MODEL_MODE` other than `mock`.
+The current local gate has 50 passing tests, including 14 structured graph golden cases. The replay reports local mock/in-memory timings only and is not a production SLA. Database integration execution requires `DATABASE_URL`; live model execution requires an OpenAI account with available API quota, `OPENAI_API_KEY`, `APP_MODE=live`, and `MODEL_MODE` other than `mock`.
 
 ## Repository map
 
@@ -97,10 +98,10 @@ scripts/replay.ts        Synthetic local latency replay
 
 ## Deploy as two Vercel projects
 
-1. Create the API project with root directory `apps/api`. Set `DATABASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL`, `MODEL_MODE`, `WEB_ORIGIN`, timeout, and freshness variables. Apply `pnpm db:migrate` explicitly before release, then seed only the intended demo database.
+1. Create the API project with root directory `apps/api`. Set `APP_MODE=demo` for a presentation deployment. For live operation set `APP_MODE=live` plus `DATABASE_URL`, `OPENAI_API_KEY`, `OPENAI_MODEL`, `MODEL_MODE`, `WEB_ORIGIN`, timeout, and freshness variables. Apply `pnpm db:migrate` explicitly before a live release.
 2. Deploy the API and verify `/health`, `/ready`, and `/v1/demo/principals`.
 3. Create the web project with root directory `apps/web`. Set `NEXT_PUBLIC_API_BASE_URL` to the deployed API origin.
-4. Set API `WEB_ORIGIN` to the deployed web origin (or a comma-separated local + deployed allowlist), redeploy the API, and verify fresh-data, refresh-needed and role-access paths.
+4. Set API `WEB_ORIGIN` to the deployed web origin (or a comma-separated local + deployed allowlist), redeploy the API, and verify all three supported questions. In demo mode, also verify a deliberately unreachable API origin falls back to the bundled browser responses.
 
 Example CLI flow after authenticating with Vercel:
 
@@ -115,10 +116,10 @@ The production deployment is live at [dealership-insights-web.vercel.app](https:
 
 ## Suggested five-minute walkthrough
 
-1. Select **Head Office Analyst** and run the stock-ageing question; show that only inventory was needed and every returned insight has supporting records.
+1. Run the stock-ageing question; show that the prepared demo dataset needs no refresh and every returned insight has supporting records.
 2. Try market pricing; show both fresh sources and the application-calculated price difference.
 3. Run regional model ageing; show all 10,000 NSW inventory rows, one lazy catalogue batch and the deterministic tie-break.
-4. Select **Valuation data needs refresh** or **Outside this role’s access**; show how the workflow explains why a verified answer is not currently available.
+4. Disconnect the API if useful and rerun a supported question to demonstrate the browser-bundled fallback.
 5. Open the architecture graph and discuss how AI interpretation is separated from access, source selection and calculations.
 
 See [architecture](docs/ARCHITECTURE.md), [decisions](docs/DECISIONS.md), [build and verification record](docs/BUILD_LOG.md), [historical implementation plan](docs/archive/HISTORICAL_IMPLEMENTATION_PLAN.md).

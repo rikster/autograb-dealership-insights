@@ -67,13 +67,17 @@ UTC `timestamptz` fields carry source and fetch times. The committed migration h
 
 ## Freshness contract
 
-| Source | Demo default | Required for | When unavailable or out of date |
+Presentation mode and live mode deliberately have different operational contracts:
+
+| Source | Live default | Required for | Live behavior when unavailable or out of date |
 |---|---:|---|---|
-| Inventory | 30 days (demo policy) | every supported intent | requests a refresh when stale, unknown or unavailable |
-| Valuation | 30 days (demo policy) | market pricing | requests a refresh when stale, unknown or unavailable |
+| Inventory | 30 days | every supported intent | refuses the calculation when stale, unknown or unavailable |
+| Valuation | 30 days | market pricing | refuses the calculation when stale, unknown or unavailable |
 | Catalogue | version and record presence | regional model ageing | explains source unavailability; unmatched vehicles are omitted and disclosed |
 
-These are illustrative demo configuration, not production SLAs. The UI exposes the effective age and limit but cannot modify policy. Explicit stale-inventory and stale-valuation scenarios exceed their respective limits at the source-adapter boundary. Each response exposes classification, age/limit, reason, source time, fetch time, row count, and error code.
+These are illustrative configuration, not production SLAs. In `APP_MODE=live`, explicit stale-inventory and stale-valuation scenarios exceed their respective limits at the source-adapter boundary. Each response exposes classification, age/limit, reason, source time, fetch time, row count, and error code.
+
+In `APP_MODE=demo`, the API forces the deterministic in-memory repository and mock model, normalises all fault scenarios to `normal`, and labels the data as a prepared demo snapshot. The web app does not expose refresh controls and uses validated browser-bundled responses for the three supported questions if the API is unreachable or returns a source failure. This fallback is clearly demo data and is never represented as live production data.
 
 ## When a verified answer is not available
 
